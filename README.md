@@ -421,5 +421,5 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 ## 👥 Contributors
 
-Built with ❤️ for the VJTI Smart City Initiative.  
+Built with ❤️ for the Smart City Initiative.  
 Data sourced from Bengaluru traffic enforcement records, processed through ML pipeline.
