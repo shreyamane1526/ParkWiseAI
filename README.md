@@ -27,7 +27,8 @@ ParkWise AI is a full-stack smart city command center that ingests real traffic 
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | React 18 + TypeScript, Vite, Leaflet.js |
+| **Frontend** | React 18 + TypeScript, Vite |
+| **Map SDK** | Mappls (MapmyIndia) Web SDK v3 |
 | **Backend** | Node.js + Express + TypeScript (`tsx`) |
 | **Database** | PostgreSQL 15+ |
 | **Auth** | JWT (JSON Web Tokens) + bcryptjs |
@@ -128,7 +129,7 @@ CREATE DATABASE parkwise;
 
 ---
 
-### Step 3 — Configure Environment Variables
+### Step 3 — Configure Backend Environment Variables
 
 Navigate to the `backend/` folder and update `.env`:
 
@@ -144,11 +145,34 @@ DB_PORT=5432
 DB_NAME=parkwise
 DB_USER=postgres
 DB_PASSWORD=your_postgres_password_here
-JWT_SECRET=parkwise-jwt-secret-key-v2-2026
+
+JWT_SECRET=parkwise-jwt-secret-key-change-in-production
 PORT=3001
 ```
 
 > ⚠️ **Change `DB_PASSWORD`** to match your PostgreSQL password. All other values can remain as-is for local development.
+
+---
+
+### Step 3b — Configure Frontend Environment Variables (Map API Key)
+
+The GIS Map uses **Mappls (MapmyIndia)** SDK, which requires a free API key.
+
+1. **Get a free API key** at: https://apis.mappls.com/console/
+2. Copy the example file:
+
+```bash
+cp frontend/.env.example frontend/.env
+```
+
+3. Edit `frontend/.env` and paste your key:
+
+```env
+# MapmyIndia (Mappls) Configuration
+VITE_MAPMYINDIA_API_KEY=your_mappls_api_key_here
+```
+
+> ℹ️ Without this key the map panel will not load, but all other dashboard panels (charts, tables, alerts, etc.) will still work normally.
 
 ---
 
@@ -352,6 +376,12 @@ All CSV files are ML model outputs placed in `backend/src/services/data/`:
 
 ### ❌ Login fails with valid credentials
 - The seed script may not have run. Run: `cd backend && npm run db:seed`
+
+### ❌ Map shows blank / "Failed to load MapmyIndia Map SDK"
+- Check that `frontend/.env` exists and contains `VITE_MAPMYINDIA_API_KEY=your_key`
+- Get a free API key at: https://apis.mappls.com/console/
+- After editing the `.env`, **restart** the Vite dev server (Ctrl+C → `npm run dev`)
+- Note: The key must start with `https://sdk.mappls.com/...` in the generated script tag — if you see a 401 in the browser console, the key is invalid
 
 ### ❌ Port already in use
 - Backend default port is `3001`. Change `PORT=` in `backend/.env`
