@@ -1,0 +1,16 @@
+{
+  "name": "parkwise-ai",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "frontend": "cd frontend && npx vite",
+    "backend": "cd backend && npx tsx src/index.ts",
+    "db:seed": "cd backend && npx tsx src/models/seed.ts",
+    "db:reset": "cd backend && npx tsx src/models/init.ts && npx tsx src/models/seed.ts",
+    "dev": "npx concurrently \"npm run backend\" \"npm run frontend\"",
+    "build": "cd frontend && npx vite build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
+  }
+}

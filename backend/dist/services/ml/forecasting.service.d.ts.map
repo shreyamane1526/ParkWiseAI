@@ -1,0 +1,1 @@
+{"version":3,"file":"forecasting.service.d.ts","sourceRoot":"","sources":["../../../src/services/ml/forecasting.service.ts"],"names":[],"mappings":"AACA,OAAO,EAAE,eAAe,EAAE,gBAAgB,EAAE,MAAM,sBAAsB,CAAC;AAEzE,qBAAa,kBAAkB;IAC7B,OAAO,CAAC,UAAU,CAAwB;IAEpC,QAAQ,CAAC,KAAK,EAAE,eAAe,GAAG,OAAO,CAAC,gBAAgB,CAAC;IAiBjE,OAAO,CAAC,YAAY;CAYrB"}
