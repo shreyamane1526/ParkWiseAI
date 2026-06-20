@@ -8,10 +8,10 @@ frontend/dist/
 backend/dist/
 
 # Environment variables (NEVER commit these)
-.env
-*.env
-backend/.env
-frontend/.env
+#.env
+#*.env
+#backend/.env
+#frontend/.env
 
 # Logs
 *.log
