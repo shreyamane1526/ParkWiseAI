@@ -15,6 +15,9 @@ import { SimulatorController } from '../controllers/simulator.controller.js';
 import { ReportsController } from '../controllers/reports.controller.js';
 import { resetDemoData } from '../controllers/demo.controller.js';
 import { GisController } from '../controllers/gis.controller.js';
+import { EmergencyController } from '../controllers/emergency.controller.js';
+import { FutureRiskController } from '../controllers/futurerisk.controller.js';
+import { TemporalHistoryController } from '../controllers/temporal-history.controller.js';
 
 const router = Router();
 
@@ -32,6 +35,9 @@ const explanations = new ExplanationsController();
 const simulator = new SimulatorController();
 const reports = new ReportsController();
 const gis = new GisController();
+const emergency = new EmergencyController();
+const futureRisk = new FutureRiskController();
+const temporalHistory = new TemporalHistoryController();
 
 // All data routes require authentication
 router.use(authenticate);
@@ -45,6 +51,7 @@ router.get('/zones/:id', (req, res) => zones.getById(req, res));
 router.get('/emerging-hotspots', (req, res) => emerging.getAll(req, res));
 router.get('/spillover', (req, res) => spillover.getNetwork(req, res));
 router.get('/forecasts', (req, res) => forecasts.getAll(req, res));
+router.get('/forecasts/timeslots', (req, res) => forecasts.getTimeslots(req, res));
 router.get('/priorities', (req, res) => priorities.getAll(req, res));
 router.get('/routes', (req, res) => routes.getAll(req, res));
 router.get('/routes/optimize', (req, res) => routes.getOptimized(req, res));
@@ -64,5 +71,16 @@ router.get('/map/forecasts', (req, res) => gis.getForecasts(req, res));
 router.get('/map/police-stations', (req, res) => gis.getPoliceStations(req, res));
 router.get('/map/metro-stations', (req, res) => gis.getMetroStations(req, res));
 router.get('/map/junctions', (req, res) => gis.getJunctions(req, res));
+router.get('/map/clusters', (req, res) => gis.getClusters(req, res));
+router.get('/map/future-risk', (req, res) => gis.getFutureRiskLayer(req, res));
+
+// Prediction / Dashboards endpoints
+router.get('/emergency', (req, res) => emergency.getAll(req, res));
+router.get('/emergency/stats', (req, res) => emergency.getStats(req, res));
+router.get('/future-risk', (req, res) => futureRisk.getAll(req, res));
+router.get('/future-risk/stats', (req, res) => futureRisk.getStats(req, res));
+router.get('/temporal/junctions', (req, res) => temporalHistory.getJunctions(req, res));
+router.get('/temporal/junctions/:name', (req, res) => temporalHistory.getJunctionHistory(req, res));
+router.get('/temporal/daily-snapshot', (req, res) => temporalHistory.getDailySnapshot(req, res));
 
 export default router;

@@ -43,12 +43,13 @@ export const dataAPI = {
   overview: () => api.get('/overview').then(r => r.data),
   hotspots: () => api.get('/hotspots').then(r => r.data),
   hotspotById: (id: number) => api.get(`/hotspots/${id}`).then(r => r.data),
-  temporal: () => api.get('/temporal').then(r => r.data),
+  temporal: (junction?: string) => api.get('/temporal', { params: { junction } }).then(r => r.data),
   zones: () => api.get('/zones').then(r => r.data),
   zoneById: (id: number) => api.get(`/zones/${id}`).then(r => r.data),
   emergingHotspots: () => api.get('/emerging-hotspots').then(r => r.data),
   spillover: () => api.get('/spillover').then(r => r.data),
   forecasts: () => api.get('/forecasts').then(r => r.data),
+  timeslots: (junction?: string) => api.get('/forecasts/timeslots', { params: junction ? { junction } : {} }).then(r => r.data),
   priorities: () => api.get('/priorities').then(r => r.data),
   routes: () => api.get('/routes').then(r => r.data),
   routesOptimize: () => api.get('/routes/optimize').then(r => r.data),
@@ -68,6 +69,17 @@ export const dataAPI = {
   mapPoliceStations: () => api.get('/map/police-stations').then(r => r.data),
   mapMetroStations: () => api.get('/map/metro-stations').then(r => r.data),
   mapJunctions: () => api.get('/map/junctions').then(r => r.data),
+  mapClusters: () => api.get('/map/clusters').then(r => r.data),
+  mapFutureRisk: () => api.get('/map/future-risk').then(r => r.data),
+  temporalDailySnapshot: (date: string) => api.get('/temporal/daily-snapshot', { params: { date } }).then(r => r.data),
+  temporalJunctions: () => api.get('/temporal/junctions').then(r => r.data),
+  temporalJunctionHistory: (name: string) => api.get('/temporal/junctions/' + encodeURIComponent(name)).then(r => r.data),
+  // Emergency Response Impact
+  emergency: () => api.get('/emergency').then(r => r.data),
+  emergencyStats: () => api.get('/emergency/stats').then(r => r.data),
+  // Future Risk Predictions
+  futureRisk: () => api.get('/future-risk').then(r => r.data),
+  futureRiskStats: () => api.get('/future-risk/stats').then(r => r.data),
 };
 
 export default api;

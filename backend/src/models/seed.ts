@@ -34,7 +34,7 @@ export async function seed() {
   const dropClient = await pool.connect();
   try {
     console.log('Dropping old tables...');
-    await dropClient.query('DROP TABLE IF EXISTS hotspot_log, zone_metrics, spillover_edges, spillover_nodes, patrol_routes, forecasts, alerts, violations, reports, users, zones, police_stations, metro_stations, junctions, roads CASCADE');
+    await dropClient.query('DROP TABLE IF EXISTS hotspot_log, zone_metrics, spillover_edges, spillover_nodes, patrol_routes, forecasts, alerts, violations, reports, users, zones, police_stations, metro_stations, junctions, roads, emergency_response, future_risk_predictions, cluster_hotspots, junction_hotspots, temporal_violations_history, timeslot_forecasts CASCADE');
     console.log('Tables dropped successfully.');
   } catch (err) {
     console.error('Error dropping tables:', err);
@@ -287,13 +287,11 @@ export async function seed() {
         const rawScore = scoreMap.get(scoreKey) || 30;
         const impactReduction = Math.min(100, Math.round(rawScore));
 
-        if (zoneId) {
-          await client.query(
-            `INSERT INTO patrol_routes (zone_id, unit_id, sequence, coverage_area, impact_reduction, lat, lng)
-             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-            [zoneId, unitId, stopOrder, sector, impactReduction, lat, lng]
-          );
-        }
+        await client.query(
+          `INSERT INTO patrol_routes (zone_id, unit_id, sequence, coverage_area, impact_reduction, lat, lng)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [zoneId || null, unitId, stopOrder, sector, impactReduction, lat, lng]
+        );
       }
     }
 
@@ -419,6 +417,201 @@ export async function seed() {
     for (const rd of roads) {
       await client.query(`INSERT INTO roads (name, type, path_json, length_km, congestion) VALUES ($1,$2,$3,$4,$5)`,
         [rd.name, rd.type, JSON.stringify(rd.path), rd.length_km, 'high']);
+    }
+
+    // 10. Seed emergency_response from emergency_response_impact.csv
+    console.log('Seeding emergency response impact...');
+    const emergencyCsv = path.join(csvDir, 'emergency_response_impact.csv');
+    if (fs.existsSync(emergencyCsv)) {
+      const content = fs.readFileSync(emergencyCsv, 'utf-8');
+      const lines = content.split(/\r?\n/).filter(l => l.trim().length > 0);
+      for (let i = 1; i < lines.length; i++) {
+        const parts = parseCsvLine(lines[i]);
+        if (parts.length < 5) continue;
+        const [name, pciiStr, infStr, scoreStr, level] = parts;
+        await client.query(
+          `INSERT INTO emergency_response (junction_name, pcii, influenced_junctions, delay_risk_score, emergency_impact_level)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [name, parseFloat(pciiStr) || 0, parseInt(infStr, 10) || 0, parseFloat(scoreStr) || 0, level || 'Low']
+        );
+      }
+      console.log(`Seeded ${lines.length - 1} emergency response impact rows.`);
+    }
+
+    // 11. Seed future_risk_predictions from future_risk_hotspots_full_data.csv
+    console.log('Seeding future risk predictions...');
+    const futureRiskCsv = path.join(csvDir, 'future_risk_hotspots_full_data.csv');
+    if (fs.existsSync(futureRiskCsv)) {
+      const content = fs.readFileSync(futureRiskCsv, 'utf-8');
+      const lines = content.split(/\r?\n/).filter(l => l.trim().length > 0);
+      for (let i = 1; i < lines.length; i++) {
+        const parts = parseCsvLine(lines[i]);
+        if (parts.length < 6) continue;
+        const [name, latStr, lngStr, pciiStr, classStr, label] = parts;
+        await client.query(
+          `INSERT INTO future_risk_predictions (junction_name, latitude, longitude, pcii, predicted_risk_class, predicted_label)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [name, parseFloat(latStr) || 0, parseFloat(lngStr) || 0, parseFloat(pciiStr) || 0, parseInt(classStr, 10) || 0, label || 'Low']
+        );
+      }
+      console.log(`Seeded ${lines.length - 1} future risk predictions.`);
+    }
+
+    // 12. Seed cluster_hotspots from cluster_hotspots.csv
+    console.log('Seeding cluster hotspots...');
+    const clusterCsv = path.join(csvDir, 'cluster_hotspots.csv');
+    if (fs.existsSync(clusterCsv)) {
+      const content = fs.readFileSync(clusterCsv, 'utf-8');
+      const lines = content.split(/\r?\n/).filter(l => l.trim().length > 0);
+      for (let i = 1; i < lines.length; i++) {
+        const parts = parseCsvLine(lines[i]);
+        if (parts.length < 7) continue;
+        const [clusterIdStr, latStr, lngStr, sizeStr, nearestJunction, riskStr, severityStr] = parts;
+        await client.query(
+          `INSERT INTO cluster_hotspots (cluster_id, latitude, longitude, cluster_size, nearest_junction, cluster_risk, cluster_severity)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [parseInt(clusterIdStr, 10) || 0, parseFloat(latStr) || 0, parseFloat(lngStr) || 0, parseInt(sizeStr, 10) || 0, nearestJunction, parseFloat(riskStr) || 0, severityStr || 'Low']
+        );
+      }
+      console.log(`Seeded ${lines.length - 1} cluster hotspots.`);
+    }
+
+    // 13. Seed junction_hotspots from junction_hotspots.csv
+    console.log('Seeding junction hotspots...');
+    const junctionHotspotsCsv = path.join(csvDir, 'junction_hotspots.csv');
+    if (fs.existsSync(junctionHotspotsCsv)) {
+      const content = fs.readFileSync(junctionHotspotsCsv, 'utf-8');
+      const lines = content.split(/\r?\n/).filter(l => l.trim().length > 0);
+      for (let i = 1; i < lines.length; i++) {
+        const parts = parseCsvLine(lines[i]);
+        if (parts.length < 6) continue;
+        const [name, latStr, lngStr, violStr, pciiStr, severity] = parts;
+        await client.query(
+          `INSERT INTO junction_hotspots (junction_name, latitude, longitude, violation_count, pcii, severity, rank)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [name, parseFloat(latStr) || 0, parseFloat(lngStr) || 0, parseInt(violStr, 10) || 0, parseFloat(pciiStr) || 0, severity || 'low', i]
+        );
+      }
+      console.log(`Seeded ${lines.length - 1} junction hotspots.`);
+    }
+
+    // 14. Seed temporal_violations_history
+    console.log('Seeding temporal violations history...');
+    const rawTimeCsv = path.join(csvDir, 'parking_violations_vs_congestion_impact_raw.csv');
+    if (fs.existsSync(rawTimeCsv)) {
+      const content = fs.readFileSync(rawTimeCsv, 'utf-8');
+      const lines = content.split(/\r?\n/).filter(line => line.trim().length > 0);
+      
+      const batchSize = 1000;
+      let valuesBlock: any[] = [];
+      let rowCount = 0;
+
+      const executeBatch = async (batchValues: any[]) => {
+        const placeholders = batchValues.map((_, idx) => {
+          const base = idx * 7;
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`;
+        }).join(', ');
+
+        const query = `
+          INSERT INTO temporal_violations_history (date, junction_name, latitude, longitude, violations, pcii, risk_level)
+          VALUES ${placeholders}
+        `;
+        
+        const flatValues = batchValues.reduce((acc, row) => {
+          acc.push(row.date, row.junction_name, row.latitude, row.longitude, row.violations, row.pcii, row.risk_level);
+          return acc;
+        }, []);
+
+        await client.query(query, flatValues);
+      };
+
+      for (let i = 1; i < lines.length; i++) {
+        const parts = parseCsvLine(lines[i]);
+        if (parts.length < 7) continue;
+        const [dateStr, name, latStr, lngStr, violStr, pciiStr, risk] = parts;
+        
+        valuesBlock.push({
+          date: dateStr,
+          junction_name: name,
+          latitude: parseFloat(latStr) || 0,
+          longitude: parseFloat(lngStr) || 0,
+          violations: parseFloat(violStr) || 0,
+          pcii: parseFloat(pciiStr) || 0,
+          risk_level: risk || 'Low'
+        });
+
+        rowCount++;
+
+        if (valuesBlock.length >= batchSize) {
+          await executeBatch(valuesBlock);
+          valuesBlock = [];
+        }
+      }
+
+      if (valuesBlock.length > 0) {
+        await executeBatch(valuesBlock);
+      }
+      console.log(`Successfully seeded ${rowCount} historical time-series rows.`);
+    }
+
+    // 15. Seed timeslot_forecasts from future_7day_timeslot_forecast.csv
+    console.log('Seeding timeslot forecasts...');
+    const timeslotCsv = path.join(csvDir, 'future_7day_timeslot_forecast.csv');
+    if (fs.existsSync(timeslotCsv)) {
+      const content = fs.readFileSync(timeslotCsv, 'utf-8');
+      const lines = content.split(/\r?\n/).filter(line => line.trim().length > 0);
+      
+      const batchSize = 1000;
+      let valuesBlock: any[] = [];
+      let rowCount = 0;
+
+      const executeBatch = async (batchValues: any[]) => {
+        const placeholders = batchValues.map((_, idx) => {
+          const base = idx * 8;
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8})`;
+        }).join(', ');
+
+        const query = `
+          INSERT INTO timeslot_forecasts (forecast_date, junction_name, time_slot, latitude, longitude, pcii, predicted_risk_class, predicted_label)
+          VALUES ${placeholders}
+        `;
+        
+        const flatValues = batchValues.reduce((acc, row) => {
+          acc.push(row.date, row.junction_name, row.time_slot, row.latitude, row.longitude, row.pcii, row.predicted_risk_class, row.predicted_label);
+          return acc;
+        }, []);
+
+        await client.query(query, flatValues);
+      };
+
+      for (let i = 1; i < lines.length; i++) {
+        const parts = parseCsvLine(lines[i]);
+        if (parts.length < 8) continue;
+        const [dateStr, name, timeslot, latStr, lngStr, pciiStr, classStr, label] = parts;
+        
+        valuesBlock.push({
+          date: dateStr,
+          junction_name: name,
+          time_slot: timeslot,
+          latitude: parseFloat(latStr) || 0,
+          longitude: parseFloat(lngStr) || 0,
+          pcii: parseFloat(pciiStr) || 0,
+          predicted_risk_class: parseInt(classStr, 10) || 0,
+          predicted_label: label || 'Low'
+        });
+
+        rowCount++;
+
+        if (valuesBlock.length >= batchSize) {
+          await executeBatch(valuesBlock);
+          valuesBlock = [];
+        }
+      }
+
+      if (valuesBlock.length > 0) {
+        await executeBatch(valuesBlock);
+      }
+      console.log(`Successfully seeded ${rowCount} timeslot forecast rows.`);
     }
 
     await client.query('COMMIT');

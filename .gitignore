@@ -33,5 +33,21 @@ Thumbs.db
 # TypeScript cache
 *.tsbuildinfo
 
-# Vite cache
 frontend/.vite/jan to may police violation_anonymized791b166.csv
+
+# Python virtual environments & caches
+.venv/
+ml/.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Dataset CSV files
+*.csv
+CSVs/
+backend/src/services/data/*.csv
+ml/data/*.csv
+
+# Trained ML models
+ml/models/*.pkl
+ml/models/model_meta.json

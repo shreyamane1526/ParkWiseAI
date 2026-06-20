@@ -229,16 +229,59 @@ Database seeded successfully from CSV files!
 
 ---
 
+### Step 5b — Set Up and Run the Python ML Microservice
+
+The smart city command center relies on a Python FastAPI microservice to generate real-time LightGBM risk predictions, SHAP explanations, and time-series forecasts.
+
+1. **Navigate to the `ml/` folder**:
+   ```bash
+   cd ml
+   ```
+
+2. **Create a virtual environment**:
+   ```bash
+   python -m venv .venv
+   ```
+
+3. **Activate the virtual environment**:
+   * **Windows (PowerShell)**:
+     ```powershell
+     .\.venv\Scripts\Activate.ps1
+     ```
+   * **macOS/Linux**:
+     ```bash
+     source .venv/bin/activate
+     ```
+
+4. **Install Python dependencies**:
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+5. **Train the LightGBM Model**:
+   Run the training script to analyze daily features and output versioned `.pkl` model binaries to `models/`:
+   ```bash
+   python train.py
+   ```
+
+6. **Start the FastAPI Dev Server**:
+   ```bash
+   uvicorn api.main:app --port 8000 --reload
+   ```
+   The ML API will start running on `http://localhost:8000`. You can inspect interactive Swagger API documentation at `http://localhost:8000/docs`.
+
+---
+
 ### Step 6 — Run the Application
 
-From the **root directory**, run both backend and frontend concurrently:
+Once the FastAPI ML service is running on port `8000`, open a new terminal window at the **project root** and run the following command to start both the Express backend and React frontend concurrently:
 
 ```bash
 npm run dev
 ```
 
 This starts:
-- **Backend API** → `http://localhost:3001`
+- **Backend API** → `http://localhost:3001` (communicating dynamically with the ML service on port `8000`)
 - **Frontend Dev Server** → `http://localhost:5173`
 
 Open your browser at: **http://localhost:5173**

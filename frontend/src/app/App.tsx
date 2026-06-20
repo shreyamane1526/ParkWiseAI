@@ -6,10 +6,11 @@ import { queryClient } from "./services/queryClient";
 import { Toaster, toast } from "sonner";
 import { dataAPI } from "./services/api";
 import GisMap from "./components/GisMap";
-import { useZones, useHotspots, useOverview, useTemporalData, useSpillover, useForecasts, useAlerts, useEmergingHotspots, usePriorities, usePatrolRoutes, useExplanations, useReports, useSimulator } from "./hooks/useApi";
+import { useZones, useHotspots, useOverview, useTemporalData, useSpillover, useForecasts, useAlerts, useEmergingHotspots, usePriorities, usePatrolRoutes, useExplanations, useReports, useSimulator, useEmergencyData, useEmergencyStats, useFutureRisk, useFutureRiskStats, useTemporalJunctions, useTemporalJunctionHistory, useTimeslotForecast } from "./hooks/useApi";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine,
+  PieChart, Pie, Legend,
 } from "recharts";
 import {
   AlertTriangle, Activity, MapPin, TrendingUp, TrendingDown,
@@ -21,7 +22,7 @@ import {
   Lock, Mail, User, Network, Route, Megaphone,
   FlaskConical, LayoutDashboard, ChevronDown,
   Calendar, ArrowRight, Cpu, Target,
-  Play, Info, ChevronLeft
+  Play, Info, ChevronLeft, Siren, ScanLine
 } from "lucide-react";
 
 // ─── SEVERITY SYSTEM ─────────────────────────────────────────
@@ -426,6 +427,8 @@ const NAV = [
   { id:"simulator",    label:"What-If Simulator",    Icon:FlaskConical,    roles:["manager","commissioner"] },
   { id:"reports",      label:"Reports Center",        Icon:FileText,       roles:["manager","commissioner"] },
   { id:"gis",          label:"GIS Map Intelligence",  Icon:Map,             roles:["officer","manager","commissioner"] },
+  { id:"emergency",    label:"Emergency Impact",      Icon:Siren,          roles:["manager","commissioner"] },
+  { id:"futurerisk",   label:"Future Risk Forecast",  Icon:ScanLine,        roles:["manager","commissioner"] },
 ] as const;
 type Screen = typeof NAV[number]["id"];
 const ROLE_MAP:Record<string,string[]> = {
@@ -954,12 +957,12 @@ function ExecDashboard(){
   const { data: zones = ZONES } = useZones();
   const weeklyData = overviewStats?.weeklyData || WEEKLY_DATA;
   const econData = overviewStats?.economicData || ECON_DATA;
-  const totalV=useCounter(5837,1800);
-  const activeHS=useCounter(53,1400,200);
-  const critZ=useCounter(7,1200,400);
-  const avgPCII=useCounter(67,1600,300);
-  const econLoss=useCounter(42,1500,100);
-  const forecastR=useCounter(12,1300,500);
+  const totalV=useCounter(overviewStats?.totalViolations || 5837,1800);
+  const activeHS=useCounter(overviewStats?.activeHotspots || 53,1400,200);
+  const critZ=useCounter(overviewStats?.criticalZones || 7,1200,400);
+  const avgPCII=useCounter(overviewStats?.avgPCII || 67,1600,300);
+  const econLoss=useCounter(overviewStats?.avgCongestionImpact || 42,1500,100);
+  const forecastR=useCounter(zones.filter(z => (z.forecastRisk || z.riskProbability || 0) > 80).length || 12,1300,500);
   const [selZ,setSelZ]=useState<typeof ZONES[0]|null>(null);
   return(
     <div className="flex flex-col h-full overflow-auto p-4 gap-4" style={{scrollbarWidth:"none",background: isDark ? "#06070f" : "#f5f5f8"}}>
@@ -1166,19 +1169,102 @@ function HotspotIntelligence(){
 }
 
 // ─── SCREEN 5: TEMPORAL ANALYSIS ─────────────────────────────
+// ─── SCREEN 5: TEMPORAL ANALYSIS ─────────────────────────────
 function TemporalAnalysis(){
-  const { data: temporal } = useTemporalData();
+  const { data: junctions = [] } = useTemporalJunctions();
+  const [selectedJunc, setSelectedJunc] = useState("");
+
+  useEffect(() => {
+    if (junctions.length > 0 && !selectedJunc) {
+      setSelectedJunc(junctions[0]);
+    }
+  }, [junctions, selectedJunc]);
+
+  const { data: temporal } = useTemporalData(selectedJunc);
   const weeklyData=temporal?.weekly || WEEKLY_DATA;
-  const monthlyData=temporal?.monthly || MONTHLY_DATA;
-  const hourlyData=temporal?.hourly || HOURLY_DATA;
   const temporalData=temporal?.heatmap || TEMPORAL;
-  const insights=[
-    {Icon:AlertTriangle,color:"#ff3b3b",title:"Highest Risk Window",val:"Fri 18:00–21:00",desc:"3× higher violation rate than weekly average"},
-    {Icon:CheckCircle,color:"#00e676",title:"Best Patrol Window",val:"Wed 09:00–11:00",desc:"Maximum efficiency — 4.2 violations per unit-hour"},
-    {Icon:TrendingDown,color:"#f5c518",title:"Worst Day",val:"Saturday",desc:"38% more violations than Mon–Thu average"},
+
+  const { data: juncHistory = { history: [], forecast: [] } } = useTemporalJunctionHistory(selectedJunc);
+  const { history = [], forecast = [] } = juncHistory;
+
+  // Build chart data: last 30 days history + 7 days forecast
+  const historySubset = history.slice(-30);
+  const chartData = [
+    ...historySubset.map((h: any) => ({
+      date: h.date,
+      violations: parseFloat(h.violations),
+      pcii: parseFloat(h.pcii),
+    })),
+    ...forecast.map((f: any) => ({
+      date: f.date,
+      forecastViolations: parseFloat(f.violations),
+      forecastPcii: parseFloat(f.pcii),
+    }))
   ];
+
+  // Connect actual and forecast lines in Recharts
+  if (chartData.length > 0 && historySubset.length > 0 && forecast.length > 0) {
+    const lastActualIndex = historySubset.length - 1;
+    chartData[lastActualIndex].forecastViolations = chartData[lastActualIndex].violations;
+    chartData[lastActualIndex].forecastPcii = chartData[lastActualIndex].pcii;
+  }
+
+  const latestHistory = history.length > 0 ? history[history.length - 1] : null;
+  const latestViolations = latestHistory ? parseInt(latestHistory.violations) : 0;
+  const latestPcii = latestHistory ? parseFloat(latestHistory.pcii) : 0;
+  
+  const peakForecastPcii = forecast.length > 0 ? Math.max(...forecast.map((f: any) => parseFloat(f.pcii) || 0)) : 0;
+  const peakForecastViolations = forecast.length > 0 ? Math.max(...forecast.map((f: any) => parseInt(f.violations) || 0)) : 0;
+
+  const insights = [
+    {
+      Icon: Siren,
+      color: latestPcii >= 75 ? "#ff3b3b" : latestPcii >= 50 ? "#ff8c00" : "#00e676",
+      title: "Latest PCII Status",
+      val: latestHistory ? `${latestPcii.toFixed(1)}% Congestion` : "N/A",
+      desc: `Risk Level: ${latestHistory?.risk_level || 'Low'}`
+    },
+    {
+      Icon: Clock,
+      color: "#00c8ff",
+      title: "Latest Violations Count",
+      val: latestHistory ? `${latestViolations} Violations` : "N/A",
+      desc: `Recorded on ${latestHistory ? new Date(latestHistory.date).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) : 'N/A'}`
+    },
+    {
+      Icon: Brain,
+      color: "#6366f1",
+      title: "7-Day Projected Peak",
+      val: forecast.length > 0 ? `${peakForecastPcii.toFixed(1)}% PCII / ${peakForecastViolations} Viol` : "N/A",
+      desc: "Powered by ParkWise ML forecasting microservice"
+    }
+  ];
+
   return(
     <div className="h-full overflow-auto p-4 space-y-4" style={{scrollbarWidth:"none"}}>
+      {/* Dropdown controls bar */}
+      <Glass className="p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-bold font-['Rajdhani'] text-white">Junction Violation Timeline & Forecasting</h2>
+          <p className="text-[11px] text-white/40">Select a city junction to inspect temporal records and ML predictions</p>
+        </div>
+        <div className="relative">
+          <select
+            value={selectedJunc}
+            onChange={(e) => setSelectedJunc(e.target.value)}
+            className="appearance-none bg-white/[0.05] border border-white/[0.1] text-white rounded-lg px-4 py-2 pr-10 text-xs font-['JetBrains_Mono'] focus:outline-none focus:border-[#00c8ff] cursor-pointer"
+            style={{ minWidth: "260px" }}
+          >
+            {junctions.map((j: string) => (
+              <option key={j} value={j} className="bg-[#0b0e1e] text-white">
+                {j}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+        </div>
+      </Glass>
+
       {/* Insights */}
       <div className="grid grid-cols-3 gap-3">
         {insights.map(c=>(
@@ -1200,7 +1286,7 @@ function TemporalAnalysis(){
         <div className="overflow-x-auto">
           <div className="min-w-max">
             {/* Hour labels */}
-            <div className="flex ml-12 mb-1">
+            <div className="flex ml-20 mb-1">
               {Array.from({length:24},(_,h)=>(
                 <div key={h} className="w-8 text-center text-[8px] font-['JetBrains_Mono'] text-white/25"
                   style={{minWidth:28}}>
@@ -1208,11 +1294,11 @@ function TemporalAnalysis(){
                 </div>
               ))}
             </div>
-            {DAYS.map((day,di)=>(
-              <div key={day} className="flex items-center mb-1">
-                <div className="w-10 text-[10px] font-['JetBrains_Mono'] text-white/40 pr-2 text-right">{day}</div>
-                {(temporalData[di]?.hours||TEMPORAL[di]).map((val,h)=>(
-                  <div key={h} title={`${day} ${h}:00 — ${val}`}
+            {temporalData.map((row: any, di: number)=>(
+              <div key={row.date || di} className="flex items-center mb-1">
+                <div className="w-20 text-[10px] font-['JetBrains_Mono'] text-white/40 pr-2 text-right">{row.day || row.date}</div>
+                {(row.hours || TEMPORAL[di] || []).map((val: any, h: number)=>(
+                  <div key={h} title={`${row.day || row.date} ${String(h).padStart(2, '0')}:00 — ${val}%`}
                     className="rounded-sm transition-opacity hover:opacity-80 cursor-default"
                     style={{minWidth:26,height:22,background:heatColor(val),opacity:Math.max(0.15,val/100),margin:"0 1px"}}/>
                 ))}
@@ -1247,15 +1333,25 @@ function TemporalAnalysis(){
           </ResponsiveContainer>
         </Glass>
         <Glass className="p-4">
-          <div className="text-xs font-['JetBrains_Mono'] text-white/40 uppercase tracking-widest mb-3">Monthly Trend & Forecast</div>
+          <div className="text-xs font-['JetBrains_Mono'] text-white/40 uppercase tracking-widest mb-3">Junction Trend & 7-Day ML Forecast</div>
           <ResponsiveContainer width="100%" height={160}>
-            <LineChart data={MONTHLY_DATA}>
+            <LineChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)"/>
-              <XAxis dataKey="m" tick={{fontSize:9,fill:"rgba(255,255,255,0.3)",fontFamily:"JetBrains Mono"}} axisLine={false} tickLine={false}/>
-              <YAxis tick={{fontSize:9,fill:"rgba(255,255,255,0.3)",fontFamily:"JetBrains Mono"}} axisLine={false} tickLine={false} tickFormatter={v=>`${(v/1000).toFixed(0)}K`}/>
+              <XAxis dataKey="date" tick={{fontSize:9,fill:"rgba(255,255,255,0.3)",fontFamily:"JetBrains Mono"}} axisLine={false} tickLine={false} tickFormatter={d => {
+                try {
+                  const parts = d.split('-');
+                  return `${parts[1]}/${parts[2]}`; // MM/DD
+                } catch {
+                  return d;
+                }
+              }}/>
+              <YAxis yAxisId="left" tick={{fontSize:9,fill:"rgba(255,255,255,0.3)",fontFamily:"JetBrains Mono"}} axisLine={false} tickLine={false} />
+              <YAxis yAxisId="right" orientation="right" tick={{fontSize:9,fill:"rgba(255,255,255,0.3)",fontFamily:"JetBrains Mono"}} axisLine={false} tickLine={false} tickFormatter={v => `${v}%`}/>
               <Tooltip content={<CTip/>}/>
-              <Line type="monotone" dataKey="v" name="Actual" stroke="#00c8ff" strokeWidth={2} dot={false}/>
-              <Line type="monotone" dataKey="p" name="Predicted" stroke="#6366f1" strokeWidth={1.5} strokeDasharray="5 3" dot={false}/>
+              <Line yAxisId="left" type="monotone" dataKey="violations" name="Actual Violations" stroke="#00c8ff" strokeWidth={2} dot={false}/>
+              <Line yAxisId="left" type="monotone" dataKey="forecastViolations" name="Forecast Violations" stroke="#6366f1" strokeWidth={2} strokeDasharray="5 5" dot={false}/>
+              <Line yAxisId="right" type="monotone" dataKey="pcii" name="Actual PCII (%)" stroke="#ff8c00" strokeWidth={1.5} dot={false}/>
+              <Line yAxisId="right" type="monotone" dataKey="forecastPcii" name="Forecast PCII (%)" stroke="#ec4899" strokeWidth={1.5} strokeDasharray="5 5" dot={false}/>
             </LineChart>
           </ResponsiveContainer>
         </Glass>
@@ -1494,20 +1590,187 @@ function ForecastCenter(){
   const forecast7Day = forecastData?.daily || FORECAST_7DAY;
   const zonesForecast = forecastData?.zoneForecasts || ZONES;
   const h24 = (forecastData?.hourlyData || HOURLY_DATA).map(d=>({...d,risk:Math.floor(d.v*1.1)}));
-  const [view,setView]=useState<"7day"|"24h">("7day");
+  const [view,setView]=useState<"7day"|"24h"|"timeslots">("7day");
+
+  const { data: junctions = [] } = useTemporalJunctions();
+  const [selectedJunc, setSelectedJunc] = useState("");
+  useEffect(() => {
+    if (junctions.length > 0 && !selectedJunc) {
+      setSelectedJunc(junctions[0]);
+    }
+  }, [junctions, selectedJunc]);
+  const { data: timeslotData = [] } = useTimeslotForecast(selectedJunc);
+
+  const timeslots = ["12-3 AM", "3-6 AM", "6-9 AM", "9-12 AM", "12-3 PM", "3-6 PM", "6-9 PM", "9-12 PM"];
+  const uniqueDates = Array.from(new Set(timeslotData.map((d: any) => d.date))).sort();
+
+  const riskCounts = { Low: 0, Medium: 0, High: 0, Critical: 0 } as Record<string, number>;
+  timeslotData.forEach((d: any) => {
+    if (riskCounts[d.label] !== undefined) {
+      riskCounts[d.label]++;
+    } else {
+      riskCounts.Low++;
+    }
+  });
+  const pieData = Object.entries(riskCounts).map(([name, value]) => ({ name, value }));
+
+  const labelColors = {
+    Low: "#00e676",
+    Medium: "#f5c518",
+    High: "#ff8c00",
+    Critical: "#ff3b3b",
+  } as Record<string, string>;
+
+  const averagePCIIBySlot = timeslots.map(slot => {
+    const slotRows = timeslotData.filter((d: any) => d.timeSlot === slot);
+    const avgPCII = slotRows.length > 0
+      ? slotRows.reduce((sum: number, r: any) => sum + (parseFloat(r.pcii) || 0), 0) / slotRows.length
+      : 0;
+    return {
+      slot,
+      pcii: Math.round(avgPCII),
+    };
+  });
+
   return(
     <div className="h-full overflow-auto p-4 space-y-4" style={{scrollbarWidth:"none"}}>
       {/* Toggle */}
       <div className="flex items-center gap-2">
-        {(["7day","24h"] as const).map(v=>(
+        {(["7day","24h","timeslots"] as const).map(v=>(
           <button key={v} onClick={()=>setView(v)}
             className="px-4 py-1.5 rounded-lg text-xs font-['JetBrains_Mono'] font-medium transition-all"
             style={{background:view===v?"rgba(0,200,255,0.12)":"transparent",border:`1px solid ${view===v?"rgba(0,200,255,0.25)":"rgba(255,255,255,0.08)"}`,color:view===v?"#00c8ff":"rgba(255,255,255,0.35)"}}>
-            {v==="7day"?"7-Day Forecast":"24-Hour Forecast"}
+            {v==="7day" ? "7-Day Forecast" : v==="24h" ? "24-Hour Forecast" : "Timeslot Forecast Grid"}
           </button>
         ))}
       </div>
-      {view==="7day"?(
+      {view==="timeslots"?(
+        <>
+          <Glass className="p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-bold font-['Rajdhani'] text-white">7-Day Timeslot Risk Predictions</h3>
+              <p className="text-[10px] text-white/40">Select a junction to display 8-timeslot daily PCII risk classifications</p>
+            </div>
+            <div className="relative">
+              <select
+                value={selectedJunc}
+                onChange={(e) => setSelectedJunc(e.target.value)}
+                className="appearance-none bg-white/[0.05] border border-white/[0.1] text-white rounded-lg px-4 py-2 pr-10 text-xs font-['JetBrains_Mono'] focus:outline-none focus:border-[#00c8ff] cursor-pointer"
+                style={{ minWidth: "260px" }}
+              >
+                {junctions.map((j: string) => (
+                  <option key={j} value={j} className="bg-[#0b0e1e] text-white">
+                    {j}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+            </div>
+          </Glass>
+
+          {/* Grid view */}
+          <Glass className="p-4">
+            <div className="text-xs font-['JetBrains_Mono'] text-white/40 uppercase tracking-widest mb-4">Timeslot Risk Grid — Date × Time of Day</div>
+            <div className="overflow-x-auto">
+              <div className="min-w-max">
+                {/* Header slots */}
+                <div className="flex ml-24 mb-2">
+                  {timeslots.map((slot) => (
+                    <div key={slot} className="w-24 text-center text-[10px] font-['JetBrains_Mono'] text-white/30" style={{ minWidth: 90 }}>
+                      {slot}
+                    </div>
+                  ))}
+                </div>
+                {/* Date rows */}
+                {uniqueDates.map((date: any) => {
+                  const dt = new Date(date);
+                  const dowStr = dt.toLocaleDateString('en-US', { weekday: 'short' });
+                  const dateLabel = `${dt.getMonth() + 1}/${dt.getDate()} (${dowStr})`;
+                  return (
+                    <div key={date} className="flex items-center mb-1.5">
+                      <div className="w-24 text-[10px] font-['JetBrains_Mono'] text-white/40 pr-3 text-right">{dateLabel}</div>
+                      {timeslots.map((slot) => {
+                        const slotData = timeslotData.find((d: any) => d.date === date && d.timeSlot === slot);
+                        const pcii = slotData ? slotData.pcii : 0;
+                        const label = slotData ? slotData.label : 'Low';
+                        const color = labelColors[label as keyof typeof labelColors] || '#00e676';
+                        return (
+                          <div
+                            key={slot}
+                            title={`${dateLabel} ${slot} — PCII: ${pcii}%, Risk: ${label}`}
+                            className="h-10 rounded flex flex-col justify-center items-center gap-0.5 transition-all hover:scale-102 cursor-default border"
+                            style={{
+                              minWidth: 90,
+                              background: `rgba(${label === 'Critical' ? '255,59,59' : label === 'High' ? '255,140,0' : label === 'Medium' ? '245,197,24' : '0,230,118'}, 0.08)`,
+                              borderColor: `${color}25`,
+                              margin: "0 2px"
+                            }}
+                          >
+                            <span className="text-[11px] font-['Rajdhani'] font-black" style={{ color }}>{pcii}%</span>
+                            <span className="text-[8px] font-['JetBrains_Mono'] font-medium uppercase opacity-50" style={{ color }}>{label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex items-center gap-4 mt-4 ml-24">
+              {Object.entries(labelColors).map(([lvl, color]) => (
+                <div key={lvl} className="flex items-center gap-1.5">
+                  <div className="w-3 h-3 rounded" style={{ background: `${color}15`, border: `1px solid ${color}35` }} />
+                  <span className="text-[10px] font-['JetBrains_Mono'] text-white/50">{lvl}</span>
+                </div>
+              ))}
+            </div>
+          </Glass>
+
+          {/* Charts Row */}
+          <div className="grid grid-cols-2 gap-4">
+            <Glass className="p-4">
+              <div className="text-xs font-['JetBrains_Mono'] text-white/40 uppercase tracking-widest mb-3">Risk Level Distribution</div>
+              <ResponsiveContainer width="100%" height={180}>
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={70}
+                    paddingAngle={3}
+                    dataKey="value"
+                  >
+                    {pieData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={labelColors[entry.name as keyof typeof labelColors] || '#00e676'} />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<CTip/>}/>
+                  <Legend verticalAlign="bottom" height={36} formatter={(value) => <span className="text-[10px] text-white/55 font-['JetBrains_Mono']">{value}</span>}/>
+                </PieChart>
+              </ResponsiveContainer>
+            </Glass>
+            <Glass className="p-4">
+              <div className="text-xs font-['JetBrains_Mono'] text-white/40 uppercase tracking-widest mb-3">Average PCII per Timeslot</div>
+              <ResponsiveContainer width="100%" height={180}>
+                <BarChart data={averagePCIIBySlot}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                  <XAxis dataKey="slot" tick={{ fontSize: 9, fill: "rgba(255,255,255,0.3)", fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 9, fill: "rgba(255,255,255,0.3)", fontFamily: "JetBrains Mono" }} axisLine={false} tickLine={false} tickFormatter={v => `${v}%`} />
+                  <Tooltip content={<CTip/>}/>
+                  <Bar dataKey="pcii" name="Average PCII" radius={[3, 3, 0, 0]}>
+                    {averagePCIIBySlot.map((entry, index) => {
+                      const maxPCII = entry.pcii;
+                      const color = maxPCII >= 75 ? "#ff3b3b" : maxPCII >= 50 ? "#ff8c00" : maxPCII >= 30 ? "#f5c518" : "#00e676";
+                      return <Cell key={`cell-${index}`} fill={color} opacity={0.7} />;
+                    })}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </Glass>
+          </div>
+        </>
+      ):view==="7day"?(
         <>
           {/* 7-day cards */}
           <div className="grid grid-cols-7 gap-2">
@@ -1549,9 +1812,9 @@ function ForecastCenter(){
             <div className="text-xs font-['JetBrains_Mono'] text-white/40 uppercase tracking-widest mb-3">Zone Risk Ranking — Next 24h</div>
             <div className="space-y-2">
               {zonesForecast.sort((a,b)=>b.forecastRisk-a.forecastRisk).slice(0,8).map((z,i)=>(
-                <div key={z.id} className="flex items-center gap-3">
+                <div key={z.id || z.zoneId || i} className="flex items-center gap-3">
                   <span className="text-[11px] font-['JetBrains_Mono'] text-white/25 w-4">#{i+1}</span>
-                  <span className="text-[11px] text-white/60 w-40 truncate">{z.name}</span>
+                  <span className="text-[11px] text-white/60 w-40 truncate">{z.zoneName || z.name || z.short}</span>
                   <div className="flex-1 h-1.5 rounded-full" style={{background:"rgba(255,255,255,0.06)"}}>
                     <div className="h-full rounded-full" style={{width:`${z.forecastRisk}%`,background:riskColor(z.forecastRisk)}}/>
                   </div>
@@ -1613,7 +1876,7 @@ function EnforcementCenter(){
             {enforcementZones.sort((a,b)=>b.pcii-a.pcii).map((z,i)=>{
               const isPriority=i<3;
               return(
-                <tr key={z.id} className="border-b transition-colors hover:bg-white/[0.025]"
+                <tr key={z.id || z.zoneId || i} className="border-b transition-colors hover:bg-white/[0.025]"
                   style={{borderColor:"rgba(255,255,255,0.03)",background:isPriority?"rgba(255,59,59,0.04)":""}}>
                   <td className="py-2.5 pr-3">
                     <div className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold font-['Rajdhani'] ${isPriority?"text-red-400":"text-white/30"}`}
@@ -1649,9 +1912,21 @@ function EnforcementCenter(){
 // ─── SCREEN 11: PATROL OPTIMIZATION ──────────────────────────
 function PatrolOptimization(){
   const { data: routeData } = usePatrolRoutes();
-  const patrolZones = routeData?.zones || ZONES.slice(0,6);
-  const patrolUnitsData = routeData?.units || PATROL_UNITS;
-  const [selUnit,setSelUnit]=useState(patrolUnitsData[0]);
+  const patrolUnitsData = routeData?.units || [];
+  const [selUnit,setSelUnit]=useState<any>(null);
+
+  useEffect(() => {
+    if (patrolUnitsData.length > 0 && !selUnit) {
+      setSelUnit(patrolUnitsData[0]);
+    }
+  }, [patrolUnitsData, selUnit]);
+
+  const activeUnit = selUnit || patrolUnitsData[0];
+
+  const unitRoutes = activeUnit && routeData?.routes
+    ? routeData.routes.filter((r: any) => r.unitId === activeUnit.id).sort((a: any, b: any) => a.sequence - b.sequence)
+    : [];
+
   const statusColor={active:"#00e676","en-route":"#f5c518",standby:"#2979ff"} as Record<string,string>;
   return(
     <div className="flex h-full overflow-hidden">
@@ -1661,13 +1936,13 @@ function PatrolOptimization(){
             🚓 Patrol Route Map — Live Tracking
           </Glass>
         </div>
-        <GisMap compact initialLayers={["routes", "roads"]}/>
+        <GisMap compact initialLayers={["routes", "roads"]} selectedUnitId={activeUnit?.id}/>
       </div>
       {/* Panel */}
       <div className="flex flex-col p-4 gap-3 overflow-y-auto" style={{width:300,borderLeft:"1px solid rgba(255,255,255,0.06)",scrollbarWidth:"none"}}>
         <div className="text-[10px] font-['JetBrains_Mono'] text-white/30 uppercase tracking-widest">Patrol Units</div>
         {patrolUnitsData.map(u=>(
-          <Glass key={u.id} className={`p-3 cursor-pointer transition-all hover:border-white/10 ${selUnit.id===u.id?"border-[#00c8ff]/20":""}`} onClick={()=>setSelUnit(u)}>
+          <Glass key={u.id} className={`p-3 cursor-pointer transition-all hover:border-white/10 ${activeUnit?.id===u.id?"border-[#00c8ff]/20":""}`} onClick={()=>setSelUnit(u)}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-[11px] font-bold font-['JetBrains_Mono'] text-white/70">{u.id}</span>
               <span className="text-[9px] px-2 py-0.5 rounded-full capitalize font-['JetBrains_Mono']"
@@ -1686,6 +1961,42 @@ function PatrolOptimization(){
             </div>
           </Glass>
         ))}
+
+        {/* Route stops sequence */}
+        {activeUnit && (
+          <Glass className="p-3 mt-1 flex-1 flex flex-col min-h-[220px] max-h-[350px]">
+            <div className="text-[10px] font-['JetBrains_Mono'] text-white/30 uppercase tracking-widest mb-3">
+              Route Sequence Stops
+            </div>
+            <div className="space-y-3 flex-1 overflow-y-auto pr-1" style={{ scrollbarWidth: "thin" }}>
+              {unitRoutes.map((stop: any) => (
+                <div key={stop.id} className="flex items-start gap-2.5 relative pl-4">
+                  {/* Timeline indicator line */}
+                  <div className="absolute left-1.5 top-3 bottom-0 w-[1px] bg-white/10" />
+                  <div className="absolute left-0.5 top-1.5 w-2.5 h-2.5 rounded-full border border-[#00c8ff] bg-[#0b0e1e] flex items-center justify-center">
+                    <div className="w-1 h-1 rounded-full bg-[#00c8ff]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-bold text-white/70">
+                      Stop {stop.sequence}: {stop.zoneName}
+                    </div>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-[9px] font-['JetBrains_Mono'] text-white/35">PCII: {stop.pcii}%</span>
+                      <span className="text-[9px] font-['JetBrains_Mono'] text-white/35">•</span>
+                      <span className="text-[9px] font-['JetBrains_Mono'] text-white/35">Red: {stop.impactReduction}%</span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {unitRoutes.length === 0 && (
+                <div className="text-center text-[11px] text-white/30 py-4">
+                  No stops found for this unit.
+                </div>
+              )}
+            </div>
+          </Glass>
+        )}
+
         <div className="p-3 rounded-xl mt-2" style={{background:"rgba(0,200,255,0.07)",border:"1px solid rgba(0,200,255,0.15)"}}>
           <div className="text-[10px] text-cyan-400 font-['JetBrains_Mono'] mb-1">AI ROUTE RECOMMENDATION</div>
           <div className="text-xs text-white/50 leading-relaxed">Optimal deployment: Silk Board → Hebbal → Marathahalli → MG Road. Expected impact reduction: 34%</div>
@@ -1750,7 +2061,10 @@ function CitizenAlert(){
 // ─── SCREEN 13: EXPLAINABLE AI ───────────────────────────────
 function ExplainableAI(){
   const { data: explainData } = useExplanations();
-  const featImportance = explainData?.allFeatures || FEAT_IMPORTANCE;
+  const featImportance = (explainData?.allFeatures || FEAT_IMPORTANCE).map((f: any) => ({
+    feat: f.feat || f.feature,
+    val: f.val !== undefined ? f.val : f.value
+  }));
   const maxVal=Math.max(...featImportance.map(f=>Math.abs(f.val)));
   return(
     <div className="h-full overflow-auto p-4 space-y-4" style={{scrollbarWidth:"none"}}>
@@ -2027,6 +2341,345 @@ function ReportsCenter(){
   );
 }
 
+// ─── SCREEN: EMERGENCY RESPONSE IMPACT ──────────────────────
+function EmergencyImpact(){
+  const { theme } = useApp();
+  const isDark = theme === 'dark';
+  const { data: rawData, isLoading: listLoading } = useEmergencyData();
+  const { data: rawStats, isLoading: statsLoading } = useEmergencyStats();
+
+  const list: any[] = (rawData?.data || rawData || []);
+  const stats: any = rawStats?.data || rawStats || {};
+  const top5: any[] = stats?.top5 || list.slice(0, 5);
+
+  const bg = isDark ? 'rgba(255,255,255,0.04)' : '#fff';
+  const border = isDark ? 'rgba(255,255,255,0.08)' : '#e5e7eb';
+  const text = isDark ? '#fff' : '#111';
+  const sub = isDark ? 'rgba(255,255,255,0.5)' : '#6b7280';
+
+  const levelColor: Record<string,string> = {
+    critical:'#ff3b3b', high:'#ff8c00', medium:'#f5c518', low:'#00e676',
+    Critical:'#ff3b3b', High:'#ff8c00', Medium:'#f5c518', Low:'#00e676',
+  };
+
+  const kpis = [
+    { label:'Critical Junctions',   val: stats?.critical_count ?? '—',  color:'#ff3b3b', icon:'🚨' },
+    { label:'High Impact Zones',     val: stats?.high_count ?? '—',      color:'#ff8c00', icon:'⚠️' },
+    { label:'Avg Delay Risk Score',  val: stats?.avg_delay_score ?? '—', color:'#6366f1', icon:'📊' },
+    { label:'Total Network Reach',   val: stats?.total_influenced ?? '—',color:'#00c8ff', icon:'🔗' },
+  ];
+
+  // Bar chart top 15 by delay_risk_score
+  const barData = list.slice(0, 15).map(r => ({
+    name: (r.junction_name || '').split(' - ')[1]?.split(',')[0] || r.junction_name?.split(' - ')[0]?.slice(0,14) || '—',
+    score: parseFloat(r.delay_risk_score || 0).toFixed(1),
+    fill: levelColor[r.emergency_impact_level] || '#6366f1',
+  }));
+
+  return (
+    <div className="h-full overflow-auto p-6" style={{fontFamily:'Inter,sans-serif'}}>
+      {/* Header */}
+      <div className="mb-6 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl flex items-center justify-center text-2xl" style={{background:'rgba(255,59,59,0.12)',border:'1px solid rgba(255,59,59,0.3)'}}>
+          🚨
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold" style={{color:text}}>Emergency Response Impact</h1>
+          <p className="text-sm" style={{color:sub}}>Junctions most likely to delay ambulance & fire response due to parking congestion</p>
+        </div>
+        {(listLoading||statsLoading) && <div className="ml-auto text-xs px-3 py-1 rounded-full" style={{background:'rgba(99,102,241,0.15)',color:'#6366f1'}}>Loading…</div>}
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        {kpis.map(k=>(
+          <div key={k.label} className="rounded-xl p-4" style={{background:bg,border:`1px solid ${border}`}}>
+            <div className="text-2xl mb-1">{k.icon}</div>
+            <div className="text-2xl font-bold mb-1" style={{color:k.color}}>{k.val}</div>
+            <div className="text-xs" style={{color:sub}}>{k.label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
+        {/* Bar Chart */}
+        <div className="rounded-xl p-5" style={{background:bg,border:`1px solid ${border}`}}>
+          <div className="text-sm font-semibold mb-4" style={{color:text}}>Top 15 Junctions by Delay Risk Score</div>
+          {barData.length > 0 ? (
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={barData} layout="vertical" margin={{left:8,right:16}}>
+                <CartesianGrid strokeDasharray="3 3" stroke={isDark?'rgba(255,255,255,0.06)':'#f0f0f0'} horizontal={false}/>
+                <XAxis type="number" tick={{fill:sub,fontSize:10}} domain={[0,'auto']}/>
+                <YAxis type="category" dataKey="name" tick={{fill:sub,fontSize:9}} width={90}/>
+                <Tooltip
+                  contentStyle={{background:isDark?'#1a1b2e':'#fff',border:`1px solid ${border}`,borderRadius:8,fontSize:11}}
+                  formatter={(v:any)=>[`${v}`, 'Delay Risk Score']}
+                />
+                <Bar dataKey="score" radius={[0,4,4,0]}>
+                  {barData.map((entry,i)=>(
+                    <Cell key={i} fill={entry.fill}/>
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-60 flex items-center justify-center text-sm" style={{color:sub}}>
+              {listLoading ? 'Loading data…' : 'No data available. Run database seed first.'}
+            </div>
+          )}
+        </div>
+
+        {/* Top 5 Critical Panel */}
+        <div className="rounded-xl p-5" style={{background:bg,border:`1px solid ${border}`}}>
+          <div className="text-sm font-semibold mb-4" style={{color:text}}>🔴 Most Critical Emergency Bottlenecks</div>
+          <div className="space-y-3">
+            {top5.length > 0 ? top5.map((r:any, i:number) => (
+              <div key={i} className="flex items-center gap-3 p-3 rounded-lg" style={{background:isDark?'rgba(255,255,255,0.03)':'#f9fafb',border:`1px solid ${border}`}}>
+                <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold" style={{background:levelColor[r.emergency_impact_level]||'#6366f1',color:'#fff'}}>#{i+1}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-medium truncate" style={{color:text}}>{r.junction_name}</div>
+                  <div className="text-xs" style={{color:sub}}>Influences {r.influenced_junctions} junctions · PCII {parseFloat(r.pcii||0).toFixed(1)}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-sm font-bold" style={{color:levelColor[r.emergency_impact_level]||'#6366f1'}}>{parseFloat(r.delay_risk_score||0).toFixed(1)}</div>
+                  <div className="text-xs px-2 py-0.5 rounded-full" style={{background:levelColor[r.emergency_impact_level]+'22',color:levelColor[r.emergency_impact_level]}}>{r.emergency_impact_level}</div>
+                </div>
+              </div>
+            )) : (
+              <div className="text-sm text-center py-8" style={{color:sub}}>{listLoading?'Loading…':'No emergency data. Run: npm run db:seed'}</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Full Table */}
+      <div className="rounded-xl" style={{background:bg,border:`1px solid ${border}`}}>
+        <div className="p-5 border-b flex items-center justify-between" style={{borderColor:border}}>
+          <span className="text-sm font-semibold" style={{color:text}}>All Junctions — Ranked by Emergency Delay Risk</span>
+          <span className="text-xs" style={{color:sub}}>{list.length} junctions</span>
+        </div>
+        <div className="overflow-auto max-h-96">
+          <table className="w-full text-xs">
+            <thead style={{position:'sticky',top:0,background:isDark?'#0d0e1f':'#f9fafb',zIndex:1}}>
+              <tr>
+                {['Rank','Junction','PCII','Influenced','Delay Score','Level'].map(h=>(
+                  <th key={h} className="px-4 py-3 text-left font-semibold" style={{color:sub}}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r:any, i:number) => (
+                <tr key={i} className="border-t transition-colors hover:bg-white/5" style={{borderColor:border}}>
+                  <td className="px-4 py-2.5 font-medium" style={{color:sub}}>#{i+1}</td>
+                  <td className="px-4 py-2.5 font-medium max-w-xs" style={{color:text}}>
+                    <div className="truncate" title={r.junction_name}>{r.junction_name}</div>
+                  </td>
+                  <td className="px-4 py-2.5" style={{color:text}}>{parseFloat(r.pcii||0).toFixed(1)}</td>
+                  <td className="px-4 py-2.5" style={{color:text}}>{r.influenced_junctions}</td>
+                  <td className="px-4 py-2.5 font-semibold" style={{color:levelColor[r.emergency_impact_level]||text}}>{parseFloat(r.delay_risk_score||0).toFixed(2)}</td>
+                  <td className="px-4 py-2.5">
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{background:(levelColor[r.emergency_impact_level]||'#6366f1')+'22',color:levelColor[r.emergency_impact_level]||'#6366f1'}}>
+                      {r.emergency_impact_level}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {list.length === 0 && !listLoading && (
+                <tr><td colSpan={6} className="text-center py-12 text-sm" style={{color:sub}}>No data. Run: <code className="px-2 py-0.5 rounded" style={{background:'rgba(99,102,241,0.1)',color:'#6366f1'}}>npm run db:seed</code> in the backend folder</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── SCREEN: FUTURE RISK PREDICTIONS ─────────────────────────
+function FutureRiskDashboard(){
+  const { theme } = useApp();
+  const isDark = theme === 'dark';
+  const { data: rawList, isLoading: listLoading } = useFutureRisk();
+  const { data: rawStats, isLoading: statsLoading } = useFutureRiskStats();
+
+  const list: any[] = (rawList?.data || rawList || []);
+  const stats: any = rawStats?.data || rawStats || {};
+  const distribution: any[] = stats?.distribution || [];
+  const top10: any[] = stats?.top10 || list.filter((r:any)=>r.predicted_risk_class>=2).slice(0,10);
+
+  const bg = isDark ? 'rgba(255,255,255,0.04)' : '#fff';
+  const border = isDark ? 'rgba(255,255,255,0.08)' : '#e5e7eb';
+  const text = isDark ? '#fff' : '#111';
+  const sub = isDark ? 'rgba(255,255,255,0.5)' : '#6b7280';
+
+  const labelColor: Record<string,string> = {
+    Critical:'#ff3b3b', High:'#ff8c00', Medium:'#f5c518', Low:'#00e676',
+    critical:'#ff3b3b', high:'#ff8c00', medium:'#f5c518', low:'#00e676',
+  };
+
+  const kpis = [
+    { label:'Critical Risk',   val: stats?.critical_count ?? '—', color:'#ff3b3b', desc:'Class 3' },
+    { label:'High Risk',       val: stats?.high_count ?? '—',     color:'#ff8c00', desc:'Class 2' },
+    { label:'Medium Risk',     val: stats?.medium_count ?? '—',   color:'#f5c518', desc:'Class 1' },
+    { label:'Low Risk',        val: stats?.low_count ?? '—',      color:'#00e676', desc:'Class 0' },
+    { label:'Total Junctions', val: stats?.total_junctions ?? list.length, color:'#6366f1', desc:'Predicted' },
+    { label:'Avg PCII',        val: stats?.avg_pcii ?? '—',       color:'#00c8ff', desc:'Network avg' },
+  ];
+
+  // Donut-style data for distribution
+  const distColors = ['#ff3b3b','#ff8c00','#f5c518','#00e676'];
+  const distData = distribution.length > 0 ? distribution : [
+    { predicted_label:'Critical', count: stats?.critical_count||0 },
+    { predicted_label:'High',     count: stats?.high_count||0 },
+    { predicted_label:'Medium',   count: stats?.medium_count||0 },
+    { predicted_label:'Low',      count: stats?.low_count||0 },
+  ];
+  const totalDist = distData.reduce((s:number,d:any)=>s+parseInt(d.count),0)||1;
+
+  // Scatter-like bar — PCII distribution by class
+  const classBars = [0,1,2,3].map(cls=>{
+    const items = list.filter((r:any)=>r.predicted_risk_class===cls);
+    return {
+      label: cls===3?'Critical':cls===2?'High':cls===1?'Medium':'Low',
+      count: items.length,
+      avgPcii: items.length>0 ? (items.reduce((s:number,r:any)=>s+parseFloat(r.pcii||0),0)/items.length).toFixed(1) : '0',
+      fill: distColors[3-cls],
+    };
+  }).reverse();
+
+  return (
+    <div className="h-full overflow-auto p-6" style={{fontFamily:'Inter,sans-serif'}}>
+      {/* Header */}
+      <div className="mb-6 flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl flex items-center justify-center text-2xl" style={{background:'rgba(99,102,241,0.12)',border:'1px solid rgba(99,102,241,0.3)'}}>
+          🔮
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold" style={{color:text}}>Future Risk Forecast</h1>
+          <p className="text-sm" style={{color:sub}}>LightGBM model predictions — risk class 0 (Low) to 3 (Critical) for all junctions</p>
+        </div>
+        {(listLoading||statsLoading) && <div className="ml-auto text-xs px-3 py-1 rounded-full" style={{background:'rgba(99,102,241,0.15)',color:'#6366f1'}}>Loading…</div>}
+      </div>
+
+      {/* KPI Grid */}
+      <div className="grid grid-cols-3 md:grid-cols-6 gap-3 mb-6">
+        {kpis.map(k=>(
+          <div key={k.label} className="rounded-xl p-4 text-center" style={{background:bg,border:`1px solid ${border}`}}>
+            <div className="text-xl font-bold" style={{color:k.color}}>{k.val}</div>
+            <div className="text-xs font-medium mt-1" style={{color:text}}>{k.label}</div>
+            <div className="text-xs" style={{color:sub}}>{k.desc}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
+        {/* Distribution visual */}
+        <div className="rounded-xl p-5" style={{background:bg,border:`1px solid ${border}`}}>
+          <div className="text-sm font-semibold mb-4" style={{color:text}}>Risk Class Distribution</div>
+          <div className="space-y-3">
+            {distData.map((d:any,i:number)=>{
+              const count = parseInt(d.count)||0;
+              const pct = Math.round(count/totalDist*100);
+              const col = labelColor[d.predicted_label]||distColors[i%4];
+              return (
+                <div key={i}>
+                  <div className="flex justify-between text-xs mb-1">
+                    <span style={{color:text}}>{d.predicted_label}</span>
+                    <span style={{color:sub}}>{count} junctions ({pct}%)</span>
+                  </div>
+                  <div className="h-3 rounded-full overflow-hidden" style={{background:'rgba(255,255,255,0.06)'}}>
+                    <div className="h-full rounded-full transition-all" style={{width:`${pct}%`,background:col,boxShadow:`0 0 8px ${col}66`}}/>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {/* Class avg PCII bars */}
+          <div className="mt-6">
+            <div className="text-xs font-semibold mb-3" style={{color:sub}}>Average PCII by Risk Class</div>
+            <ResponsiveContainer width="100%" height={120}>
+              <BarChart data={classBars} margin={{left:0,right:0}}>
+                <CartesianGrid strokeDasharray="3 3" stroke={isDark?'rgba(255,255,255,0.06)':'#f0f0f0'} vertical={false}/>
+                <XAxis dataKey="label" tick={{fill:sub,fontSize:10}}/>
+                <YAxis tick={{fill:sub,fontSize:10}} domain={[0,'auto']}/>
+                <Tooltip contentStyle={{background:isDark?'#1a1b2e':'#fff',border:`1px solid ${border}`,borderRadius:8,fontSize:11}}
+                  formatter={(v:any,_:any,p:any)=>[`PCII: ${p.payload.avgPcii} · ${p.payload.count} junctions`,'']}/>
+                <Bar dataKey="avgPcii" radius={[4,4,0,0]}>
+                  {classBars.map((e,i)=><Cell key={i} fill={e.fill}/>)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Top Critical + High */}
+        <div className="rounded-xl p-5" style={{background:bg,border:`1px solid ${border}`}}>
+          <div className="text-sm font-semibold mb-4" style={{color:text}}>🔴🟠 High & Critical Junctions (Top 10)</div>
+          <div className="space-y-2 overflow-auto max-h-80">
+            {top10.length > 0 ? top10.map((r:any,i:number)=>(
+              <div key={i} className="flex items-center gap-3 p-3 rounded-lg" style={{background:isDark?'rgba(255,255,255,0.03)':'#f9fafb',border:`1px solid ${border}`}}>
+                <div className="w-2 h-10 rounded-full flex-shrink-0" style={{background:labelColor[r.predicted_label]||'#6366f1'}}/>
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-medium truncate" style={{color:text}}>{r.junction_name}</div>
+                  <div className="text-xs" style={{color:sub}}>PCII {parseFloat(r.pcii||0).toFixed(1)} · Class {r.predicted_risk_class}</div>
+                </div>
+                <span className="text-xs px-2 py-1 rounded-full font-semibold flex-shrink-0" style={{background:(labelColor[r.predicted_label]||'#6366f1')+'22',color:labelColor[r.predicted_label]||'#6366f1'}}>
+                  {r.predicted_label}
+                </span>
+              </div>
+            )) : (
+              <div className="text-sm text-center py-8" style={{color:sub}}>{listLoading?'Loading…':'No critical/high risk data. Run: npm run db:seed'}</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Full Table */}
+      <div className="rounded-xl" style={{background:bg,border:`1px solid ${border}`}}>
+        <div className="p-5 border-b flex items-center justify-between" style={{borderColor:border}}>
+          <span className="text-sm font-semibold" style={{color:text}}>All Junctions — ML Risk Predictions</span>
+          <span className="text-xs" style={{color:sub}}>{list.length} junctions predicted</span>
+        </div>
+        <div className="overflow-auto max-h-96">
+          <table className="w-full text-xs">
+            <thead style={{position:'sticky',top:0,background:isDark?'#0d0e1f':'#f9fafb',zIndex:1}}>
+              <tr>
+                {['#','Junction','Latitude','Longitude','PCII','Risk Class','Predicted Label'].map(h=>(
+                  <th key={h} className="px-4 py-3 text-left font-semibold" style={{color:sub}}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((r:any,i:number)=>(
+                <tr key={i} className="border-t transition-colors hover:bg-white/5" style={{borderColor:border}}>
+                  <td className="px-4 py-2.5" style={{color:sub}}>#{i+1}</td>
+                  <td className="px-4 py-2.5 font-medium max-w-xs" style={{color:text}}>
+                    <div className="truncate" title={r.junction_name}>{r.junction_name}</div>
+                  </td>
+                  <td className="px-4 py-2.5" style={{color:sub}}>{parseFloat(r.latitude||0).toFixed(5)}</td>
+                  <td className="px-4 py-2.5" style={{color:sub}}>{parseFloat(r.longitude||0).toFixed(5)}</td>
+                  <td className="px-4 py-2.5 font-semibold" style={{color:'#00c8ff'}}>{parseFloat(r.pcii||0).toFixed(1)}</td>
+                  <td className="px-4 py-2.5">
+                    <span className="w-6 h-6 inline-flex items-center justify-center rounded-full text-xs font-bold" style={{background:(labelColor[r.predicted_label]||'#6366f1')+'22',color:labelColor[r.predicted_label]||'#6366f1'}}>{r.predicted_risk_class}</span>
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{background:(labelColor[r.predicted_label]||'#6366f1')+'22',color:labelColor[r.predicted_label]||'#6366f1'}}>
+                      {r.predicted_label}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {list.length===0 && !listLoading && (
+                <tr><td colSpan={7} className="text-center py-12 text-sm" style={{color:sub}}>No predictions loaded. Run: <code className="px-2 py-0.5 rounded" style={{background:'rgba(99,102,241,0.1)',color:'#6366f1'}}>npm run db:seed</code> in the backend folder</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── NOT FOUND / UNAUTHORIZED ────────────────────────────────
 function NotFound({label="Page Not Found"}:{label?:string}){
   const {navigateTo}=useApp();
@@ -2056,6 +2709,8 @@ function AppShell({role,onLogout}:{role:string;onLogout:()=>void}){
     simulator:  <WhatIfSimulator/>,
     reports:    <ReportsCenter/>,
     gis:        <GisMap/>,
+    emergency:  <EmergencyImpact/>,
+    futurerisk: <FutureRiskDashboard/>,
   };
   const navItems=getFilteredNav(role);
   const currentScreen=screens[screen]||<NotFound label="Access Denied - This screen is not available for your role"/>;

@@ -158,6 +158,76 @@ CREATE TABLE IF NOT EXISTS roads (
   length_km DOUBLE PRECISION DEFAULT 0,
   congestion VARCHAR(20) DEFAULT 'medium'
 );
+
+CREATE TABLE IF NOT EXISTS emergency_response (
+  id SERIAL PRIMARY KEY,
+  junction_name VARCHAR(255) NOT NULL,
+  pcii DOUBLE PRECISION DEFAULT 0,
+  influenced_junctions INTEGER DEFAULT 0,
+  delay_risk_score DOUBLE PRECISION DEFAULT 0,
+  emergency_impact_level VARCHAR(20) DEFAULT 'Low'
+);
+
+CREATE TABLE IF NOT EXISTS future_risk_predictions (
+  id SERIAL PRIMARY KEY,
+  junction_name VARCHAR(255) NOT NULL,
+  latitude DOUBLE PRECISION DEFAULT 0,
+  longitude DOUBLE PRECISION DEFAULT 0,
+  pcii DOUBLE PRECISION DEFAULT 0,
+  predicted_risk_class INTEGER DEFAULT 0,
+  predicted_label VARCHAR(20) DEFAULT 'Low'
+);
+
+CREATE TABLE IF NOT EXISTS cluster_hotspots (
+  id SERIAL PRIMARY KEY,
+  cluster_id INTEGER NOT NULL,
+  latitude DOUBLE PRECISION DEFAULT 0,
+  longitude DOUBLE PRECISION DEFAULT 0,
+  cluster_size INTEGER DEFAULT 0,
+  nearest_junction VARCHAR(255) DEFAULT '',
+  cluster_risk DOUBLE PRECISION DEFAULT 0,
+  cluster_severity VARCHAR(20) DEFAULT 'Low'
+);
+
+CREATE TABLE IF NOT EXISTS junction_hotspots (
+  id SERIAL PRIMARY KEY,
+  junction_name VARCHAR(255) NOT NULL,
+  latitude DOUBLE PRECISION DEFAULT 0,
+  longitude DOUBLE PRECISION DEFAULT 0,
+  violation_count INTEGER DEFAULT 0,
+  severity VARCHAR(20) DEFAULT 'low',
+  pcii DOUBLE PRECISION DEFAULT 0,
+  rank INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS temporal_violations_history (
+  id SERIAL PRIMARY KEY,
+  date DATE NOT NULL,
+  junction_name VARCHAR(255) NOT NULL,
+  latitude DOUBLE PRECISION DEFAULT 0,
+  longitude DOUBLE PRECISION DEFAULT 0,
+  violations DOUBLE PRECISION DEFAULT 0,
+  pcii DOUBLE PRECISION DEFAULT 0,
+  risk_level VARCHAR(20) DEFAULT 'Low'
+);
+
+CREATE INDEX IF NOT EXISTS idx_temporal_junction ON temporal_violations_history(junction_name);
+CREATE INDEX IF NOT EXISTS idx_temporal_date ON temporal_violations_history(date);
+
+CREATE TABLE IF NOT EXISTS timeslot_forecasts (
+  id SERIAL PRIMARY KEY,
+  forecast_date DATE NOT NULL,
+  junction_name VARCHAR(255) NOT NULL,
+  time_slot VARCHAR(50) NOT NULL,
+  latitude DOUBLE PRECISION NOT NULL,
+  longitude DOUBLE PRECISION NOT NULL,
+  pcii DOUBLE PRECISION DEFAULT 0,
+  predicted_risk_class INTEGER DEFAULT 0,
+  predicted_label VARCHAR(20) DEFAULT 'Low'
+);
+
+CREATE INDEX IF NOT EXISTS idx_timeslot_junction ON timeslot_forecasts(junction_name);
+CREATE INDEX IF NOT EXISTS idx_timeslot_date ON timeslot_forecasts(forecast_date);
 `;
 
 export async function initDatabase() {

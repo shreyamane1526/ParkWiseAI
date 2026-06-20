@@ -73,6 +73,21 @@ export class GisController {
           lengthKm: r.length_km, congestion: r.congestion
         }));
       }
+      if (includeAll || layers.includes('clusters')) {
+        const rows = await pool.query('SELECT id, cluster_id, latitude, longitude, cluster_size, nearest_junction, cluster_risk, cluster_severity FROM cluster_hotspots ORDER BY cluster_risk DESC');
+        result.clusters = rows.rows.map(r => ({
+          id: r.id, clusterId: r.cluster_id, lat: r.latitude, lng: r.longitude,
+          size: r.cluster_size, nearestJunction: r.nearest_junction,
+          risk: r.cluster_risk, severity: r.cluster_severity.toLowerCase()
+        }));
+      }
+      if (includeAll || layers.includes('futureRisk')) {
+        const rows = await pool.query('SELECT junction_name, latitude, longitude, pcii, predicted_risk_class, predicted_label FROM future_risk_predictions ORDER BY predicted_risk_class DESC, pcii DESC');
+        result.futureRisk = rows.rows.map(r => ({
+          name: r.junction_name, lat: r.latitude, lng: r.longitude,
+          pcii: r.pcii, riskClass: r.predicted_risk_class, label: r.predicted_label
+        }));
+      }
       res.json(result);
     } catch (err) {
       console.error('getMapData error:', err);
@@ -158,6 +173,31 @@ export class GisController {
       res.json(rows.rows.map(r => ({ id: r.id, name: r.name, type: r.type, lat: r.lat, lng: r.lng, congestionLevel: r.congestion_level, sector: r.sector })));
     } catch (err) {
       res.status(500).json({ error: 'Failed to fetch junctions' });
+    }
+  }
+
+  async getClusters(req: Request, res: Response) {
+    try {
+      const rows = await pool.query('SELECT id, cluster_id, latitude, longitude, cluster_size, nearest_junction, cluster_risk, cluster_severity FROM cluster_hotspots ORDER BY cluster_risk DESC');
+      res.json(rows.rows.map(r => ({
+        id: r.id, clusterId: r.cluster_id, lat: r.latitude, lng: r.longitude,
+        size: r.cluster_size, nearestJunction: r.nearest_junction,
+        risk: r.cluster_risk, severity: r.cluster_severity.toLowerCase()
+      })));
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch clusters' });
+    }
+  }
+
+  async getFutureRiskLayer(req: Request, res: Response) {
+    try {
+      const rows = await pool.query('SELECT junction_name, latitude, longitude, pcii, predicted_risk_class, predicted_label FROM future_risk_predictions ORDER BY predicted_risk_class DESC, pcii DESC');
+      res.json(rows.rows.map(r => ({
+        name: r.junction_name, lat: r.latitude, lng: r.longitude,
+        pcii: r.pcii, riskClass: r.predicted_risk_class, label: r.predicted_label
+      })));
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to fetch future risk' });
     }
   }
 }

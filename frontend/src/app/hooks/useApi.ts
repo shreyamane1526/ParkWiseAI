@@ -54,10 +54,31 @@ export function useOverview() {
 }
 
 // ─── Temporal Hooks ────────────────────────────────────────────
-export function useTemporalData() {
+export function useTemporalData(junction?: string) {
   return useQuery({
-    queryKey: ['temporal'],
-    queryFn: dataAPI.temporal,
+    queryKey: ['temporal', junction],
+    queryFn: () => dataAPI.temporal(junction),
+  });
+}
+
+export function useTemporalJunctions() {
+  return useQuery({
+    queryKey: ['temporal-junctions'],
+    queryFn: async () => {
+      const res = await dataAPI.temporalJunctions();
+      return res.success ? res.data : [];
+    },
+  });
+}
+
+export function useTemporalJunctionHistory(name: string) {
+  return useQuery({
+    queryKey: ['temporal-junction-history', name],
+    queryFn: async () => {
+      const res = await dataAPI.temporalJunctionHistory(name);
+      return res.success ? res.data : { history: [], forecast: [] };
+    },
+    enabled: !!name,
   });
 }
 
@@ -80,6 +101,17 @@ export function useForecasts() {
       }
       return data;
     },
+  });
+}
+
+export function useTimeslotForecast(junction?: string) {
+  return useQuery({
+    queryKey: ['timeslot-forecast', junction],
+    queryFn: async () => {
+      const res = await dataAPI.timeslots(junction);
+      return res.success ? res.data : [];
+    },
+    staleTime: 60000,
   });
 }
 
@@ -167,5 +199,39 @@ export function useReportStats() {
   return useQuery({
     queryKey: ['report-stats'],
     queryFn: dataAPI.reportStats,
+  });
+}
+
+// ─── Emergency Response Hooks ───────────────────────────────────
+export function useEmergencyData() {
+  return useQuery({
+    queryKey: ['emergency'],
+    queryFn: dataAPI.emergency,
+    staleTime: 60000,
+  });
+}
+
+export function useEmergencyStats() {
+  return useQuery({
+    queryKey: ['emergency-stats'],
+    queryFn: dataAPI.emergencyStats,
+    staleTime: 60000,
+  });
+}
+
+// ─── Future Risk Hooks ─────────────────────────────────────────
+export function useFutureRisk() {
+  return useQuery({
+    queryKey: ['future-risk'],
+    queryFn: dataAPI.futureRisk,
+    staleTime: 60000,
+  });
+}
+
+export function useFutureRiskStats() {
+  return useQuery({
+    queryKey: ['future-risk-stats'],
+    queryFn: dataAPI.futureRiskStats,
+    staleTime: 60000,
   });
 }
