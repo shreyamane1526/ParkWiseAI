@@ -235,3 +235,43 @@ export function useFutureRiskStats() {
     staleTime: 60000,
   });
 }
+
+// ─── Parking Enforcement Hooks ──────────────────────────────────
+export function useParkingModelInfo() {
+  return useQuery({
+    queryKey: ['parking-model-info'],
+    queryFn: async () => {
+      const res = await dataAPI.parkingModelInfo();
+      return res.success ? res.data : null;
+    },
+    staleTime: 300000,
+  });
+}
+
+export function useParkingPredict() {
+  return useMutation({
+    mutationFn: (data: any) => dataAPI.parkingPredict(data),
+  });
+}
+
+export function useParkingPriorities() {
+  return useQuery({
+    queryKey: ['parking-priorities'],
+    queryFn: async () => {
+      const res = await dataAPI.parkingPriorities();
+      return res.success ? res.data : [];
+    },
+    staleTime: 60000,
+  });
+}
+
+export function useParkingAnalytics() {
+  return useQuery({
+    queryKey: ['parking-analytics'],
+    queryFn: async () => {
+      const res = await dataAPI.parkingAnalytics();
+      return res.success ? res.data : null;
+    },
+    staleTime: 120000,
+  });
+}

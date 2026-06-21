@@ -334,6 +334,19 @@ All endpoints are prefixed with `/api`. The frontend proxies `/api` → `http://
 | `GET` | `/api/map/police-stations` | Map police stations |
 | `GET` | `/api/map/metro-stations` | Map metro stations |
 | `GET` | `/api/map/junctions` | Map all junctions |
+| `GET` | `/api/map/clusters` | Map cluster hotspots overlay data |
+| `GET` | `/api/map/future-risk` | Map future ML risk layer |
+| `GET` | `/api/emergency` | All emergency delay risk index data |
+| `GET` | `/api/emergency/stats` | Aggregated stats & top 5 delay risks |
+| `GET` | `/api/future-risk` | Future risk hotspot predictions |
+| `GET` | `/api/future-risk/stats` | Summary class metrics & distribution |
+| `GET` | `/api/temporal/junctions` | List of all junctions for temporal analysis |
+| `GET` | `/api/temporal/junctions/:name` | Daily history for a specific junction |
+| `GET` | `/api/temporal/daily-snapshot` | Multi-junction snapshot for selected date |
+| `GET` | `/api/parking/model-info` | AI model accuracy, features, and meta info |
+| `POST` | `/api/parking/predict` | Predict congestion and delay for vehicle counts |
+| `GET` | `/api/parking/enforcement-priorities` | Bengaluru junctions prioritized for patrol |
+| `GET` | `/api/parking/analytics` | Analytics metadata for violations |
 
 ---
 
@@ -358,6 +371,10 @@ The PostgreSQL database has the following tables:
 | `metro_stations` | GIS reference layer: metro station locations |
 | `junctions` | GIS reference layer: all junction points |
 | `roads` | GIS reference layer: major road paths (as JSON) |
+| `emergency_response` | Emergency response dispatch & delay risk factors |
+| `future_risk_predictions` | Predicted risk class & PCII for junctions |
+| `cluster_hotspots` | Spatial cluster coordinates & severity risk levels |
+| `junction_hotspots` | Normalized ranks & severity for hotspots |
 
 ---
 

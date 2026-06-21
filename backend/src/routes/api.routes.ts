@@ -18,11 +18,13 @@ import { GisController } from '../controllers/gis.controller.js';
 import { EmergencyController } from '../controllers/emergency.controller.js';
 import { FutureRiskController } from '../controllers/futurerisk.controller.js';
 import { TemporalHistoryController } from '../controllers/temporal-history.controller.js';
+import { ParkingController } from '../controllers/parking.controller.js';
 
 const router = Router();
 
 const overview = new OverviewController();
 const hotspots = new HotspotsController();
+const parking = new ParkingController();
 const temporal = new TemporalController();
 const zones = new ZonesController();
 const emerging = new EmergingController();
@@ -82,5 +84,11 @@ router.get('/future-risk/stats', (req, res) => futureRisk.getStats(req, res));
 router.get('/temporal/junctions', (req, res) => temporalHistory.getJunctions(req, res));
 router.get('/temporal/junctions/:name', (req, res) => temporalHistory.getJunctionHistory(req, res));
 router.get('/temporal/daily-snapshot', (req, res) => temporalHistory.getDailySnapshot(req, res));
+
+// Parking enforcement hub endpoints
+router.get('/parking/model-info', (req, res) => parking.getModelInfo(req, res));
+router.post('/parking/predict', (req, res) => parking.predictCongestion(req, res));
+router.get('/parking/enforcement-priorities', (req, res) => parking.getEnforcementPriorities(req, res));
+router.get('/parking/analytics', (req, res) => parking.getAnalytics(req, res));
 
 export default router;

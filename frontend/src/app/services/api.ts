@@ -80,6 +80,10 @@ export const dataAPI = {
   // Future Risk Predictions
   futureRisk: () => api.get('/future-risk').then(r => r.data),
   futureRiskStats: () => api.get('/future-risk/stats').then(r => r.data),
+  parkingModelInfo: () => api.get('/parking/model-info').then(r => r.data),
+  parkingPredict: (data: any) => api.post('/parking/predict', data).then(r => r.data),
+  parkingPriorities: () => api.get('/parking/enforcement-priorities').then(r => r.data),
+  parkingAnalytics: () => api.get('/parking/analytics').then(r => r.data),
 };
 
 export default api;

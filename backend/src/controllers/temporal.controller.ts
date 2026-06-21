@@ -116,14 +116,20 @@ export class TemporalController {
 
         const hours = Array.from({ length: 24 }, (_, h) => {
           let baseVal = 20;
-          if (h >= 8 && h <= 10) baseVal = 70; // AM peak
-          else if (h >= 17 && h <= 20) baseVal = 85; // PM peak
-          else if (h >= 23 || h <= 4) baseVal = 5; // Night
+          // Smooth, realistic traffic distribution
+          if (h >= 6 && h < 8) baseVal = 30 + (h - 6) * 15; // Morning ramp
+          else if (h >= 8 && h <= 11) baseVal = 65 + Math.random() * 25; // AM peak
+          else if (h > 11 && h < 16) baseVal = 40 + Math.random() * 20; // Midday
+          else if (h >= 16 && h <= 20) baseVal = 75 + Math.random() * 25; // PM peak
+          else if (h > 20 && h < 23) baseVal = 50 - (h - 20) * 15; // Evening ramp
+          else baseVal = 8 + Math.random() * 12; // Night
           
           const seed = (dt.getDate() + h) % 5;
-          const fluctuation = seed === 0 ? 5 : seed === 1 ? -3 : 0;
+          const fluctuation = seed === 0 ? 8 : seed === 1 ? -5 : Math.random() * 4;
           
-          const finalVal = Math.min(100, Math.max(0, Math.round((baseVal + fluctuation) * (pcii / 50.0))));
+          // Use a softer multiplier so low PCII junctions still show color variance
+          const scaleFactor = 0.5 + (pcii / 100.0);
+          const finalVal = Math.min(100, Math.max(0, Math.round((baseVal + fluctuation) * scaleFactor)));
           return finalVal;
         });
 

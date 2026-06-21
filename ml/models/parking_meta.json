@@ -1,0 +1,55 @@
+{
+  "model_type": "LGBMRegressor",
+  "trained_at": "2026-06-21T17:50:12.181008",
+  "r2_score": 0.9906,
+  "mse": 2.9973,
+  "rmse": 1.7313,
+  "train_size": 20428,
+  "test_size": 5108,
+  "feature_importances": [
+    {
+      "feature": "junction_id",
+      "label": "Junction Spatial Location",
+      "value": 23.26
+    },
+    {
+      "feature": "violations",
+      "label": "Illegal Parking Count",
+      "value": 22.23
+    },
+    {
+      "feature": "longitude",
+      "label": "Longitude Coordinate",
+      "value": 21.52
+    },
+    {
+      "feature": "latitude",
+      "label": "Latitude Coordinate",
+      "value": 19.13
+    },
+    {
+      "feature": "day",
+      "label": "Day of Month",
+      "value": 6.52
+    },
+    {
+      "feature": "day_of_week",
+      "label": "Day of the Week",
+      "value": 3.93
+    },
+    {
+      "feature": "month",
+      "label": "Month of Year",
+      "value": 3.4
+    }
+  ],
+  "features": [
+    "junction_id",
+    "latitude",
+    "longitude",
+    "violations",
+    "day_of_week",
+    "month",
+    "day"
+  ]
+}
